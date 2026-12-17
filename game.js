@@ -3,7 +3,7 @@
    Zwei Dateien: index.html und game.js. Keine externen Ressourcen. */
 
 const TS = 16, MW = 20, MH = 14, WW = MW * TS, WH = MH * TS;
-const SAVE_KEY = 'wm-flaechen-v1';
+const SAVE_KEY = 'wm-flaechen-v2';
 
 /* ---------- kleine Helfer ---------- */
 const $ = id => document.getElementById(id);
@@ -239,21 +239,36 @@ const FORMEL_HTML = `<table class="ft">
 <tr><td>Satz des Pythagoras</td><td>a² + b² = c²  (c ist die Hypotenuse)</td></tr>
 <tr><td>Umrechnen</td><td>1 m² = 10 000 cm²</td></tr></table>`;
 
+/* ---------- Bonus-Minispiele ---------- */
+const MINI = {
+  dosen: { name: 'Dosenwerfen', npc: 'Herr Maier', role: 'Stand „Dosenwerfen“', run: 'Tippe, wenn das Fadenkreuz auf den Dosen ist. Du hast 5 Bälle.',
+    intro: ['Servus! Sechs Dosen, fünf Bälle. Tippe, wenn das Fadenkreuz auf den Dosen ist.', 'Das ist nur zum Spaß. Dafür gibt es bis zu 5 Bonuspunkte.'], res: n => `${n} von 6 Dosen getroffen.` },
+  fang: { name: 'Geschenke fangen', npc: 'Frau Roth', role: 'Stand „Geschenke fangen“', run: 'Fang die Geschenke. Kohlestücke musst du auslassen. Ziehe mit dem Finger oder nutze die Pfeiltasten.',
+    intro: ['Hallo! Fang mit dem Korb so viele Geschenke wie möglich. Kohlestücke musst du auslassen.', '20 Sekunden lang. Ziehe mit dem Finger oder nutze die Pfeiltasten. Dafür gibt es bis zu 5 Bonuspunkte.'], res: n => `${n} Punkte im Spiel.` }
+};
+const MINIS = ['dosen', 'fang'];
+const bonusOf = id => S.mini[id] === undefined ? 0 : id === 'dosen' ? Math.min(5, S.mini.dosen) : Math.min(5, Math.floor(S.mini.fang / 3));
+
 /* ---------- Spielstand ---------- */
-function freshState() { const st = {}; ORDER.forEach(k => st[k] = { step: 0, done: false, hint: 0 }); return { intro: false, st, fin: { step: 0, done: false, hint: 0 }, x: 9, y: 13 }; }
+function freshState() { const st = {}; ORDER.forEach(k => st[k] = { step: 0, done: false, hint: 0, err: 0, pts: 0 }); return { intro: true, st, fin: { step: 0, done: false, hint: 0, err: 0, pts: 0 }, mini: {}, x: 9, y: 13 }; }
 let S;
 try { S = JSON.parse(localStorage.getItem(SAVE_KEY)) || null; } catch (e) { S = null; }
 if (!S || !S.st || ORDER.some(k => !S.st[k])) S = freshState();
+S.intro = true; if (!S.mini) S.mini = {};
 const save = () => { try { localStorage.setItem(SAVE_KEY, JSON.stringify(S)); } catch (e) { } };
 const nDone = () => ORDER.filter(k => S.st[k].done).length;
+const mathPts = () => ORDER.reduce((a, k) => a + (S.st[k].pts || 0), 0) + (S.fin.pts || 0);
+const bonusPts = () => MINIS.reduce((a, k) => a + bonusOf(k), 0);
+const totalPts = () => mathPts() + bonusPts();
+const maxMath = () => [...ORDER.map(k => STATIONS[k]), FINAL].reduce((a, st) => a + st.steps.filter(x => x.type !== 'guess').length * 3, 0);
 
 /* ---------- Karte ---------- */
 const solid = Array.from({ length: MH }, (_, y) => Array.from({ length: MW }, () => y < 2));
 const IA = []; // Interaktionsobjekte
-const STALLS = [['kranz', 1, 2], ['leb', 6, 2], ['plae', 11, 2], ['glueh', 16, 2], ['pizza', 5, 8]];
+const STALLS = [['kranz', 1, 2], ['leb', 6, 2], ['plae', 11, 2], ['glueh', 16, 2], ['pizza', 5, 8], ['dosen', 0, 5], ['fang', 16, 5]];
 STALLS.forEach(([id, x, y]) => {
   const tiles = []; for (let i = 0; i < 3; i++) for (let j = 0; j < 2; j++) { solid[y + j][x + i] = true; tiles.push([x + i, y + j]); }
-  IA.push({ id, kind: 'station', tiles, stall: [x, y], label: STATIONS[id].name, lab: [x * TS + 24, y * TS + 7], mark: [x * TS + 24, y * TS + 7] });
+  IA.push({ id, kind: MINI[id] ? 'mini' : 'station', tiles, stall: [x, y], label: (STATIONS[id] || MINI[id]).name, lab: [x * TS + 24, y * TS + 7], mark: [x * TS + 24, y * TS + 7] });
 });
 const block = (x, y, w, h) => { for (let j = 0; j < h; j++) for (let i = 0; i < w; i++) solid[y + j][x + i] = true; };
 block(9, 5, 2, 2); block(4, 6, 1, 1); block(15, 6, 1, 1); block(0, 10, 4, 2); block(12, 9, 7, 4);
@@ -351,7 +366,7 @@ function person(c, cx, foot, pal, dir = 'down', frame = 0, upper = false) {
   const a = frame % 2; P(c, x + 2, y + 13, 2, 2 - a, '#2d2d3a'); P(c, x + 6, y + 13, 2, 1 + a, '#2d2d3a');
 }
 const STALL_NPC = { kranz: { hat: '#5d4037', coat: '#2e7d32', scarf: '#c62828' }, leb: { hat: '#ffffff', coat: '#795548', scarf: '#d7ccc8' },
-  plae: { hat: '#9e9e9e', coat: '#ad1457', scarf: '#ffffff' }, glueh: { hat: '#c0392b', coat: '#4e342e', scarf: '#ffd54f' }, pizza: { hat: '#ffffff', coat: '#fafafa', scarf: '#2e7d32' } };
+  dosen: { hat: '#1565c0', coat: '#ef6c00', scarf: '#ffffff' }, fang: { hat: '#c62828', coat: '#00695c', scarf: '#ffd54f' }, plae: { hat: '#9e9e9e', coat: '#ad1457', scarf: '#ffffff' }, glueh: { hat: '#c0392b', coat: '#4e342e', scarf: '#ffd54f' }, pizza: { hat: '#ffffff', coat: '#fafafa', scarf: '#2e7d32' } };
 function goods(c, id, X, Y) {
   const b = Y + 26; // Brettkante
   const L = [X + 6, X + 12, X + 34, X + 40];
@@ -360,6 +375,8 @@ function goods(c, id, X, Y) {
     if (id === 'leb') { P(c, gx - 2, b - 4, 5, 4, '#8b4a1f'); P(c, gx - 1, b - 3, 3, 1, '#f5f5f5'); P(c, gx - 2, b - 5, 2, 1, '#8b4a1f'); P(c, gx + 1, b - 5, 2, 1, '#8b4a1f'); }
     if (id === 'plae') { for (let k = 0; k < 4; k++) P(c, gx - k / 2 | 0, b - 4 + k, k + 1, 1, '#43a047'); P(c, gx, b - 5, 1, 1, '#ffd84a'); }
     if (id === 'glueh') { P(c, gx - 1, b - 4, 3, 4, '#c62828'); P(c, gx + 2, b - 3, 1, 2, '#c62828'); if ((Math.floor(T * 2) + i) % 2) P(c, gx, b - 6, 1, 1, '#ffffff'); }
+    if (id === 'dosen') { P(c, gx - 2, b - 5, 4, 5, '#cfd8dc'); P(c, gx - 2, b - 3, 4, 1, '#c62828'); }
+    if (id === 'fang') { P(c, gx - 2, b - 4, 5, 4, ['#c62828', '#2e7d32', '#1565c0', '#f9a825'][i]); P(c, gx, b - 4, 1, 4, '#ffd84a'); }
     if (id === 'pizza') { P(c, gx - 2, b - 2, 5, 2, '#e0a050'); P(c, gx - 1, b - 2, 1, 1, '#c62828'); P(c, gx + 1, b - 1, 1, 1, '#c62828'); }
   });
 }
@@ -457,6 +474,7 @@ function render() {
   IA.forEach(o => {
     if (!o.mark) return; let m = null;
     if (o.kind === 'station') m = S.st[o.id].done ? '✓' : '!';
+    if (o.kind === 'mini') m = S.mini[o.id] !== undefined ? '✓' : '!';
     if (o.kind === 'huber') m = (!S.intro || (allDone && !S.fin.done)) ? '!' : S.fin.done ? '✓' : null;
     if (!m) return;
     const x = sx(o.mark[0]), y = sy(o.mark[1]) - (m === '!' ? Math.abs(Math.sin(T * 3)) * 4 : 0) - fs * 1.55, r = fs * .72;
@@ -485,8 +503,8 @@ cv.addEventListener('pointerdown', e => {
 /* ---------- Dialoge ---------- */
 const dlgOv = $('dlgOv'), dlg = $('dlg');
 const overlayOpen = () => dlgOv.classList.contains('show') || $('calcOv').classList.contains('show') || $('zoomOv').classList.contains('show') || $('start').style.display !== 'none';
-function show(html) { dlg.innerHTML = html; dlgOv.classList.add('show'); dlg.scrollTop = 0; }
-function closeAll() { dlgOv.classList.remove('show'); $('calcOv').classList.remove('show'); $('zoomOv').classList.remove('show'); activeInput = null; updateHint(); }
+function show(html) { stopMG(); dlg.innerHTML = html; dlgOv.classList.add('show'); dlg.scrollTop = 0; }
+function closeAll() { stopMG(); dlgOv.classList.remove('show'); $('calcOv').classList.remove('show'); $('zoomOv').classList.remove('show'); activeInput = null; updateHint(); }
 dlgOv.addEventListener('pointerdown', e => { if (e.target === dlgOv) closeAll(); });
 const head = (nm, role) => `<div class="head"><div><div class="nm">${nm}</div><div class="role">${role}</div></div><button class="x" data-a="close" aria-label="Schließen">✕</button></div>`;
 const sayBox = arr => `<div class="say">${arr.map(t => `<p>${t}</p>`).join('')}</div>`;
@@ -505,6 +523,7 @@ function openIA(o) {
     }
     flash = null; renderStation('fin'); return;
   }
+  if (o.kind === 'mini') { renderMini(o.id); return; }
   flash = null; renderStation(o.id);
 }
 function getSt(id) { return id === 'fin' ? FINAL : STATIONS[id]; }
@@ -525,11 +544,12 @@ function renderStation(id) {
     if (s.type === 'num') {
       h += `<div class="row"><input id="ans" inputmode="decimal" autocomplete="off" placeholder="Ergebnis"><span class="unit">${s.unit}</span><button class="btn" data-a="check">Prüfen</button></div>`;
       h += `<div class="row"><button class="btn sec" data-a="calc">🧮 Rechner</button>`;
-      if (p.hint < s.hints.length) h += `<button class="btn sec" data-a="hint">💡 Tipp ${p.hint + 1} von ${s.hints.length}</button>`;
+      const nh = s.hints.length - 1;
+      if (p.hint < nh) h += `<button class="btn sec" data-a="hint">💡 Tipp ${p.hint + 1} von ${nh}</button>`;
       h += `<button class="btn sec" data-a="board">📋 Formeln</button></div>`;
-      for (let k = 0; k < p.hint; k++) h += `<div class="tip">${k === s.hints.length - 1 ? 'Lösung: ' : 'Tipp: '}${s.hints[k]}</div>`;
+      for (let k = 0; k < p.hint; k++) h += `<div class="tip">Tipp: ${s.hints[k]}</div>`;
     }
-    h += `<div id="fb"></div>`;
+    h += `<div style="font-size:13px;color:#777;margin-top:8px">Pro Aufgabe gibt es bis zu 3 Punkte. Jeder Tipp und jeder Fehlversuch kostet 1 Punkt.</div><div id="fb"></div>`;
   } else {
     h += sayBox([st.doneSay]);
     h += id === 'fin' ? `<div class="row"><button class="btn" data-a="end">Zur Ergebnisübersicht</button></div>` : `<div class="row"><button class="btn" data-a="close">Weiter über den Markt</button></div>`;
@@ -539,9 +559,10 @@ function renderStation(id) {
   if (flash) { const f = dlg.querySelector('.fb.ok'); if (f) setTimeout(() => f.scrollIntoView({ block: 'start', behavior: 'smooth' }), 30); }
 }
 function advance(id, msg) {
-  const st = getSt(id), p = getP(id);
-  p.step++; p.hint = 0; if (p.step >= st.steps.length) p.done = true; save();
-  flash = msg; renderStation(id); updateProg();
+  const st = getSt(id), p = getP(id), s = st.steps[p.step];
+  const g = s.type === 'guess' ? 0 : Math.max(1, 3 - (p.err || 0) - p.hint); p.pts = (p.pts || 0) + g;
+  p.step++; p.hint = 0; p.err = 0; if (p.step >= st.steps.length) p.done = true; save();
+  flash = msg + (g ? ` · +${g} ${g === 1 ? 'Punkt' : 'Punkte'}` : ''); renderStation(id); updateProg();
 }
 function parseNum(v) { v = String(v).trim().replace(/\s/g, '').replace(/[^0-9,.\-]/g, ''); if (/,/.test(v)) v = v.replace(/\./g, '').replace(',', '.'); return v === '' ? NaN : Number(v); }
 function check(id) {
@@ -551,6 +572,7 @@ function check(id) {
   if (Math.abs(v - s.val) <= tol) { advance(id, `${PRAISE[(p.step + ORDER.indexOf(id) + 7) % PRAISE.length]} ${s.ans}`); return; }
   const tr = (s.traps || []).find(([t]) => Math.abs(v - t) <= Math.max(0.02, Math.abs(t) * 0.006));
   let msg = tr ? tr[1] : (Math.abs(v - s.val) <= Math.abs(s.val) * 0.03 ? 'Fast. Prüfe die Rundung oder rechne mit der π-Taste.' : 'Das passt noch nicht. Prüfe deine Rechnung oder hol dir einen Tipp.');
+  p.err = (p.err || 0) + 1; save();
   fb.innerHTML = `<div class="fb bad">${msg}</div>`;
 }
 dlg.addEventListener('click', e => {
@@ -565,29 +587,33 @@ dlg.addEventListener('click', e => {
   if (a === 'board') { const back = id; show(head('Formeltafel', 'Alle Formeln auf einen Blick') + FORMEL_HTML + `<div class="row" style="margin-top:12px"><button class="btn" data-a="back">Zurück zur Aufgabe</button></div>`); dlg.dataset.id = back; }
   if (a === 'back') { flash = null; renderStation(id); }
   if (a === 'check') check(id);
-  if (a === 'hint') { getP(id).hint++; save(); const val = $('ans') ? $('ans').value : ''; flash = null; renderStation(id); if ($('ans')) $('ans').value = val; const tips = dlg.querySelectorAll('.tip'); if (tips.length) tips[tips.length - 1].scrollIntoView({ block: 'center', behavior: 'smooth' }); }
+  if (a === 'hint') { const pp = getP(id); if (pp.hint < getSt(id).steps[pp.step].hints.length - 1) pp.hint++; save(); const val = $('ans') ? $('ans').value : ''; flash = null; renderStation(id); if ($('ans')) $('ans').value = val; const tips = dlg.querySelectorAll('.tip'); if (tips.length) tips[tips.length - 1].scrollIntoView({ block: 'center', behavior: 'smooth' }); }
   if (a === 'opt') {
     const st = getSt(id), p = getP(id), s = st.steps[p.step], o = s.opts[+b.dataset.i];
     if (s.type === 'guess') { advance(id, s.fb); return; }
     if (o.ok) { advance(id, `${PRAISE[(p.step + 2) % PRAISE.length]} ${o.t}`); return; }
+    if (!b.classList.contains('bad')) { p.err = (p.err || 0) + 1; save(); }
     b.classList.add('bad'); $('fb').innerHTML = `<div class="fb bad">${o.fb}</div>`;
   }
   if (a === 'go') { const o = IA.find(x => x.id === b.dataset.id); closeAll(); goTo(o); }
+  if (a === 'mg') startMG(b.dataset.id);
   if (a === 'reset') { if (b.dataset.sure) { S = freshState(); save(); location.reload(); } else { b.dataset.sure = 1; b.textContent = 'Wirklich? Dann ist alles gelöscht.'; } }
 });
 $('zoomOv').addEventListener('click', () => $('zoomOv').classList.remove('show'));
 
 function openList() {
-  let h = head('Laufzettel', `${nDone()} von ${ORDER.length} Stellen erledigt`) + '<div class="list">';
+  let h = head('Laufzettel', `${nDone()} von ${ORDER.length} Stellen erledigt · ${totalPts()} Punkte`) + '<div class="list">';
   ORDER.forEach(k => { const s = STATIONS[k], d = S.st[k].done; h += `<div class="it"><span class="st">${d ? '✅' : '⬜'}</span><span class="t">${s.name} · ${s.npc}<small>${s.fig}</small></span><button class="btn sec" data-a="go" data-id="${k}">Hingehen</button></div>`; });
   const allDone = nDone() === ORDER.length;
   h += `<div class="it"><span class="st">${S.fin.done ? '✅' : '⬜'}</span><span class="t">Feierabend bei Frau Huber<small>${allDone ? 'Jetzt freigeschaltet' : 'Erst, wenn alle Stellen erledigt sind'}</small></span><button class="btn sec" data-a="go" data-id="huber">Hingehen</button></div>`;
+  MINIS.forEach(k => h += `<div class="it"><span class="st">${S.mini[k] !== undefined ? '⭐' : '🎯'}</span><span class="t">${MINI[k].name} (freiwillig)<small>Bonus bis 5 Punkte</small></span><button class="btn sec" data-a="go" data-id="${k}">Hingehen</button></div>`);
   h += `<div class="it"><span class="st">📋</span><span class="t">Formeltafel</span><button class="btn sec" data-a="go" data-id="board">Hingehen</button></div></div>`;
   h += `<div class="row" style="margin-top:12px">${S.fin.done ? '<button class="btn" data-a="end">Ergebnisübersicht</button>' : ''}<button class="btn sec" data-a="reset">Spiel neu starten</button></div>`;
   show(h);
 }
 function openEnd() {
-  let h = head('Geschafft! 🎉', 'Deine Ergebnisse') + sayBox(['Du hast allen Ständen geholfen und die Pizza-Frage gelöst. Vergleiche die Ergebnisse mit deinen Notizen.']);
+  const pct = mathPts() / maxMath(), title = pct >= .9 ? 'Marktprofi' : pct >= .7 ? 'Fleißige Aushilfe' : pct >= .5 ? 'Gute Hilfskraft' : 'Marktneuling';
+  let h = head('Geschafft! 🎉', 'Deine Ergebnisse') + `<div class="say" style="text-align:center"><div style="font-size:15px">Dein Titel</div><div style="font-size:24px;font-weight:bold;color:#7a1f1f">${title}</div><div style="font-size:20px;margin-top:4px"><b>${totalPts()} Punkte</b></div><div style="font-size:14px;color:#555">${mathPts()} von ${maxMath()} aus den Rechenaufgaben, ${bonusPts()} von 10 Bonuspunkte aus den Spielen</div></div>` + sayBox(['Vergleiche Titel und Punkte mit deinen Nachbarn. Wer hat am wenigsten Tipps gebraucht?']);
   h += '<table class="endt" style="width:100%;border-collapse:collapse">';
   [...ORDER.map(k => STATIONS[k]), FINAL].forEach(s => { h += `<tr><td colspan="2" style="font-weight:bold;color:#7a1f1f;padding-top:10px">${s.name} · ${s.fig}</td></tr>`; s.sum.forEach(([a, b]) => h += `<tr><td>${a}</td><td>${b}</td></tr>`); });
   h += '</table><div class="row" style="margin-top:12px"><button class="btn" data-a="close">Weiter umsehen</button><button class="btn sec" data-a="reset">Spiel neu starten</button></div>';
@@ -637,10 +663,92 @@ addEventListener('keydown', e => {
   e.preventDefault(); calcShow();
 });
 
+
+/* ---------- Minispiele ---------- */
+let MG = null;
+function stopMG() { if (MG) { MG.stop(); MG = null; } }
+function loopMG(step) { let alive = true, raf, last = performance.now(); const f = t => { if (!alive) return; const dt = Math.min(.05, (t - last) / 1000); last = t; step(dt); raf = requestAnimationFrame(f); }; raf = requestAnimationFrame(f); return () => { alive = false; cancelAnimationFrame(raf); }; }
+function renderMini(id) {
+  const m = MINI[id], best = S.mini[id];
+  let h = head(m.npc, m.role) + sayBox(m.intro);
+  if (best !== undefined) h += `<div class="done">Bestes Ergebnis: ${m.res(best)} Bonus: ${bonusOf(id)} von 5 Punkten.</div>`;
+  h += `<div class="row"><button class="btn" data-a="mg" data-id="${id}">${best === undefined ? 'Spielen' : 'Nochmal spielen'}</button><button class="btn sec" data-a="close">Zurück zum Markt</button></div>`;
+  show(h); dlg.dataset.id = id;
+}
+function startMG(id) {
+  const m = MINI[id];
+  show(head(m.npc, m.name) + `<canvas id="mgc" width="300" height="220" style="width:100%;max-width:440px;display:block;margin:6px auto;border-radius:8px;touch-action:none"></canvas><div class="say" style="text-align:center">${m.run}</div><div class="row"><button class="btn sec" data-a="close">Abbrechen</button></div>`);
+  dlg.dataset.id = id;
+  const c = $('mgc'), g = c.getContext('2d');
+  const finish = raw => {
+    const old = S.mini[id]; S.mini[id] = old === undefined ? raw : Math.max(old, raw); save(); updateProg();
+    setTimeout(() => { if (MG !== game) return; show(head(m.npc, m.name) + sayBox([m.res(raw), `Bonus: ${bonusOf(id)} von 5 Punkten (dein Bestwert).`]) + `<div class="row"><button class="btn" data-a="mg" data-id="${id}">Nochmal spielen</button><button class="btn sec" data-a="close">Zurück zum Markt</button></div>`); dlg.dataset.id = id; }, 800);
+  };
+  const game = id === 'dosen' ? dosenGame(c, g, finish) : fangGame(c, g, finish);
+  MG = game;
+}
+const bx = (c, e) => (e.clientX - c.getBoundingClientRect().left) / c.getBoundingClientRect().width * 300;
+function dosenGame(c, g, done) {
+  const cans = [[105, 116], [135, 116], [165, 116], [120, 82], [150, 82], [135, 48]].map(([x, y]) => ({ x, y, down: false, vx: 0, vy: 0, rot: 0 }));
+  const sup = [[3], [3, 4], [4], [5], [5], []];
+  let balls = 5, t = 0, over = false, flash = null;
+  const knock = i => { const q = cans[i]; if (q.down) return; q.down = true; q.vx = (Math.random() - .5) * 140; q.vy = -90 - Math.random() * 40; sup[i].forEach(knock); };
+  const aim = () => [150 + 105 * Math.sin(t * 1.5), 95 + 60 * Math.sin(t * 2.1 + 1)];
+  const hits = () => cans.filter(q => q.down).length;
+  const shoot = () => {
+    if (over) return; const [ax, ay] = aim(); balls--; flash = { x: ax, y: ay, t: .3 };
+    cans.forEach((q, i) => { if (!q.down && Math.hypot(ax - (q.x + 15), ay - (q.y + 17)) <= 25) knock(i); });
+    if (balls === 0 || hits() === 6) { over = true; setTimeout(() => done(hits()), 600); }
+  };
+  const onKey = e => { if (e.key === ' ' || e.key === 'Enter') { e.preventDefault(); shoot(); } };
+  c.addEventListener('pointerdown', shoot); addEventListener('keydown', onKey);
+  const stopLoop = loopMG(dt => {
+    t += dt;
+    const sky = g.createLinearGradient(0, 0, 0, 150); sky.addColorStop(0, '#16233d'); sky.addColorStop(1, '#2d4a73'); g.fillStyle = sky; g.fillRect(0, 0, 300, 150);
+    g.fillStyle = '#6b4423'; g.fillRect(0, 150, 300, 70); g.fillStyle = '#8a5a2b'; g.fillRect(0, 150, 300, 6); g.fillStyle = '#3e2714'; g.fillRect(70, 156, 6, 64); g.fillRect(224, 156, 6, 64);
+    g.fillStyle = '#fff'; for (let i = 0; i < 26; i++) g.fillRect((i * 53 + t * 8) % 300, (i * 37 + t * 14) % 150, 1.5, 1.5);
+    cans.forEach(q => {
+      if (q.down) { q.x += q.vx * dt; q.y += q.vy * dt; q.vy += 520 * dt; q.rot += dt * 6; if (q.y > 230) return; }
+      g.save(); g.translate(q.x + 15, q.y + 17); if (q.down) g.rotate(q.rot);
+      g.fillStyle = '#cfd8dc'; g.fillRect(-15, -17, 30, 34); g.fillStyle = '#c62828'; g.fillRect(-15, -6, 30, 12); g.fillStyle = '#90a4ae'; g.fillRect(-15, -17, 30, 3); g.fillRect(-15, 14, 30, 3);
+      g.strokeStyle = '#000'; g.lineWidth = 1.5; g.strokeRect(-15, -17, 30, 34); g.restore();
+    });
+    if (flash) { flash.t -= dt; if (flash.t > 0) { g.strokeStyle = '#ffd740'; g.lineWidth = 3; g.beginPath(); g.arc(flash.x, flash.y, 30 - flash.t * 40, 0, 7); g.stroke(); } }
+    if (!over) { const [ax, ay] = aim(); g.strokeStyle = '#ff5252'; g.lineWidth = 2; g.beginPath(); g.arc(ax, ay, 22, 0, 7); g.moveTo(ax - 30, ay); g.lineTo(ax + 30, ay); g.moveTo(ax, ay - 30); g.lineTo(ax, ay + 30); g.stroke(); }
+    g.fillStyle = '#fff'; g.font = 'bold 15px Arial'; g.textAlign = 'left'; g.fillText('Bälle: ' + '●'.repeat(Math.max(0, balls)), 8, 20); g.textAlign = 'right'; g.fillText('Dosen: ' + hits() + ' / 6', 292, 20);
+  });
+  return { stop() { stopLoop(); removeEventListener('keydown', onKey); } };
+}
+function fangGame(c, g, done) {
+  let x = 150, tx = 150, T = 20, sc = 0, sp = 0, items = [], over = false, dir = 0, msg = null;
+  const cols = ['#c62828', '#2e7d32', '#1565c0', '#f9a825'];
+  const mv = e => { tx = Math.max(28, Math.min(272, bx(c, e))); };
+  c.addEventListener('pointermove', mv); c.addEventListener('pointerdown', mv);
+  const kd = e => { if (e.key === 'ArrowLeft') dir = -1; if (e.key === 'ArrowRight') dir = 1; if (e.key.startsWith('Arrow')) e.preventDefault(); };
+  const ku = e => { if ((e.key === 'ArrowLeft' && dir < 0) || (e.key === 'ArrowRight' && dir > 0)) dir = 0; };
+  addEventListener('keydown', kd); addEventListener('keyup', ku);
+  const stopLoop = loopMG(dt => {
+    if (!over) {
+      T -= dt; sp -= dt; tx = Math.max(28, Math.min(272, tx + dir * 280 * dt));
+      if (sp <= 0) { sp = .5 + Math.random() * .35; items.push({ x: 18 + Math.random() * 264, y: -12, v: 85 + Math.random() * 55, coal: Math.random() < .2, c: cols[Math.floor(Math.random() * 4)] }); }
+      x += Math.max(-300 * dt, Math.min(300 * dt, tx - x));
+      items = items.filter(it => { it.y += it.v * dt; if (it.y > 182 && it.y < 206 && Math.abs(it.x - x) < 30) { if (it.coal) { sc = Math.max(0, sc - 2); msg = { t: .5, s: '−2', c: '#ff8a80' }; } else { sc++; msg = { t: .4, s: '+1', c: '#b9f6ca' }; } return false; } return it.y < 232; });
+      if (T <= 0) { over = true; T = 0; done(sc); }
+    }
+    const sky = g.createLinearGradient(0, 0, 0, 220); sky.addColorStop(0, '#16233d'); sky.addColorStop(1, '#35527f'); g.fillStyle = sky; g.fillRect(0, 0, 300, 220);
+    g.fillStyle = '#eef4f8'; g.fillRect(0, 208, 300, 12);
+    items.forEach(it => { if (it.coal) { g.fillStyle = '#263238'; g.beginPath(); g.arc(it.x, it.y, 8, 0, 7); g.fill(); g.fillStyle = '#607d8b'; g.fillRect(it.x - 3, it.y - 4, 3, 2); } else { g.fillStyle = it.c; g.fillRect(it.x - 8, it.y - 8, 16, 16); g.fillStyle = '#ffd84a'; g.fillRect(it.x - 1.5, it.y - 8, 3, 16); g.fillRect(it.x - 8, it.y - 1.5, 16, 3); } });
+    g.fillStyle = '#8a5a2b'; g.fillRect(x - 28, 190, 56, 18); g.fillStyle = '#6b4423'; g.fillRect(x - 32, 186, 64, 5); g.fillStyle = '#a97a44'; for (let i = -24; i < 28; i += 8) g.fillRect(x + i, 192, 2, 14);
+    g.fillStyle = '#fff'; g.font = 'bold 15px Arial'; g.textAlign = 'left'; g.fillText('Zeit: ' + Math.ceil(T) + ' s', 8, 20); g.textAlign = 'right'; g.fillText('Punkte: ' + sc, 292, 20);
+    if (msg && (msg.t -= dt) > 0) { g.fillStyle = msg.c; g.font = 'bold 20px Arial'; g.textAlign = 'center'; g.fillText(msg.s, x, 176); }
+  });
+  return { stop() { stopLoop(); removeEventListener('keydown', kd); removeEventListener('keyup', ku); } };
+}
+
 /* ---------- Leiste, Hinweis, Start ---------- */
 $('bList').onclick = () => { if ($('start').style.display === 'none') openList(); };
 $('bCalc').onclick = () => { if ($('start').style.display === 'none') openCalc(); };
-function updateProg() { $('prog').textContent = `${nDone()}/${ORDER.length} ✓`; }
+function updateProg() { $('prog').textContent = `${nDone()}/${ORDER.length} ✓ · ${totalPts()} P`; }
 function updateHint() {
   const h = $('hint');
   if (!S.intro) { h.textContent = 'Geh zuerst zu Frau Huber.'; h.style.display = ''; return; }
@@ -648,9 +756,9 @@ function updateHint() {
   if (o && !overlayOpen()) { h.textContent = 'Antippen oder Leertaste zum Sprechen'; h.style.display = ''; return; }
   h.style.display = nDone() === 0 ? '' : 'none'; h.textContent = 'Tippe auf einen Stand, um hinzugehen.';
 }
-if (S.intro) { $('bStart').textContent = 'Weiterspielen'; $('bReset').style.display = ''; }
-$('bStart').onclick = () => { $('start').style.display = 'none'; updateHint(); if (!S.intro) openIA(IA.find(o => o.id === 'huber')); };
+if (nDone() > 0 || Object.keys(S.mini).length) { $('bStart').textContent = 'Weiterspielen'; $('bReset').style.display = ''; }
+$('bStart').onclick = () => { $('start').style.display = 'none'; updateHint(); };
 $('bReset').onclick = () => { S = freshState(); save(); location.reload(); };
 
 drawStatic(); lights = LIGHTS(); layout(); updateProg(); updateHint(); requestAnimationFrame(loop);
-window.__game = { S: () => S, pl, IA, goTo, evalExpr, STATIONS, FINAL, ORDER };
+window.__game = { MINI, S: () => S, pl, IA, goTo, evalExpr, STATIONS, FINAL, ORDER };
