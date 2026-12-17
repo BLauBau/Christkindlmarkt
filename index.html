@@ -1,0 +1,104 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Christkindlmarkt – Umfang und Flächeninhalt</title>
+<style>
+*{box-sizing:border-box}
+html,body{margin:0;height:100%;background:#1b2433;color:#1d1d1d;font-family:Arial,Helvetica,sans-serif;-webkit-text-size-adjust:100%}
+body{display:flex;flex-direction:column;overflow:hidden}
+#bar{display:flex;align-items:center;gap:6px;padding:6px 8px;background:#7a1f1f;color:#fff;flex:0 0 auto}
+#bar h1{font-size:16px;margin:0;flex:1;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#bar button{background:#fff;color:#7a1f1f;border:0;border-radius:8px;padding:8px 10px;font-size:15px;font-weight:bold;cursor:pointer}
+#prog{font-size:13px;opacity:.9;white-space:nowrap}
+#stage{flex:1;display:flex;align-items:center;justify-content:center;min-height:0;position:relative}
+canvas{display:block;image-rendering:pixelated;touch-action:none;border-radius:4px}
+#hint{position:absolute;left:50%;top:8px;transform:translateX(-50%);background:rgba(0,0,0,.65);color:#fff;padding:6px 12px;border-radius:14px;font-size:14px;pointer-events:none;white-space:nowrap}
+.ov{position:fixed;inset:0;background:rgba(10,15,25,.55);display:none;align-items:flex-end;justify-content:center;z-index:10}
+.ov.show{display:flex}
+.panel{background:#fffdf7;width:100%;max-width:640px;max-height:88vh;overflow:auto;border-radius:16px 16px 0 0;padding:14px 16px 20px;box-shadow:0 -4px 20px rgba(0,0,0,.4)}
+@media (min-width:700px){.ov{align-items:center}.panel{border-radius:16px}}
+.head{display:flex;align-items:center;gap:8px;margin-bottom:6px}
+.head .nm{font-weight:bold;font-size:18px;color:#7a1f1f}
+.head .role{font-size:14px;color:#666}
+.x{margin-left:auto;background:#eee;border:0;border-radius:50%;width:38px;height:38px;font-size:20px;cursor:pointer;flex:0 0 auto}
+.say{background:#f3ecdc;border-radius:12px;padding:8px 12px;margin:8px 0;font-size:16px;line-height:1.4}
+.say p{margin:4px 0}
+.sk{background:#fff;border:1px solid #ddd;border-radius:10px;margin:8px 0;padding:6px;text-align:center;cursor:zoom-in;position:relative}
+.sk svg{width:100%;max-height:200px}
+.sk .zm{position:absolute;right:6px;top:4px;font-size:12px;color:#888}
+.q{font-weight:bold;font-size:16px;margin:12px 0 6px;line-height:1.35}
+.opt{display:block;width:100%;text-align:left;background:#fff;border:2px solid #c9c2b0;border-radius:10px;padding:10px 12px;margin:6px 0;font-size:16px;cursor:pointer;color:#1d1d1d}
+.opt.ok{border-color:#2e7d32;background:#e8f5e9}
+.opt.bad{border-color:#c62828;background:#ffebee}
+.fb{font-size:15px;margin:6px 0;padding:8px 10px;border-radius:8px;line-height:1.35}
+.fb.bad{background:#ffebee;color:#8e1b1b}
+.fb.ok{background:#e8f5e9;color:#1b5e20}
+.tip{background:#fff8d6;border-left:4px solid #e0b100;padding:6px 10px;margin:6px 0;font-size:15px;border-radius:4px}
+.row{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin:6px 0}
+.row input{font-size:20px;padding:8px 10px;width:150px;border:2px solid #b9b2a0;border-radius:10px}
+.unit{font-size:18px}
+.btn{background:#7a1f1f;color:#fff;border:0;border-radius:10px;padding:10px 14px;font-size:16px;font-weight:bold;cursor:pointer}
+.btn.sec{background:#e9e2cf;color:#4a3b1a}
+.done{font-size:15px;color:#2e5e2e;margin:4px 0;padding:4px 8px;background:#eef6ee;border-radius:6px}
+.fr{display:inline-flex;flex-direction:column;vertical-align:middle;text-align:center;font-size:.85em;margin:0 2px}
+.fr span:first-child{border-bottom:1.5px solid currentColor;padding:0 2px}
+table.ft{border-collapse:collapse;width:100%;font-size:15px}
+table.ft td{border-bottom:1px solid #e3dccb;padding:7px 6px;vertical-align:middle}
+table.ft td:first-child{font-weight:bold;color:#7a1f1f;width:34%}
+#calcOv{align-items:center;z-index:20}
+.calc{background:#2b2b2b;border-radius:16px;padding:12px;width:300px;max-width:94vw;box-shadow:0 6px 30px rgba(0,0,0,.6)}
+.cdisp{background:#e8f0e0;border-radius:8px;padding:6px 10px;margin-bottom:8px;font-family:monospace}
+.cexp{font-size:16px;min-height:22px;word-break:break-all;color:#333}
+.cres{font-size:24px;text-align:right;min-height:30px;color:#111}
+.keys{display:grid;grid-template-columns:repeat(4,1fr);gap:6px}
+.keys button{font-size:19px;padding:11px 0;border:0;border-radius:8px;background:#4a4a4a;color:#fff;cursor:pointer}
+.keys button.op{background:#7a5c2e}
+.keys button.eq{background:#7a1f1f}
+.keys button.fn{background:#3b5770}
+.cbot{display:flex;gap:6px;margin-top:8px}
+.cbot button{flex:1;font-size:15px;padding:10px;border:0;border-radius:8px;cursor:pointer;font-weight:bold}
+@media (max-height:520px){.calc{padding:8px;width:300px}.keys{gap:4px}.keys button{padding:4px 0;font-size:16px}.cres{font-size:18px;min-height:22px}.cexp{min-height:16px;font-size:14px}.cbot button{padding:6px}.cdisp{margin-bottom:5px}}
+#zoomOv{align-items:center;z-index:30;background:rgba(255,255,255,.97)}
+#zoomOv svg{width:96vw;height:80vh}
+.list .it{display:flex;align-items:center;gap:8px;padding:8px 4px;border-bottom:1px solid #e3dccb;font-size:16px}
+.list .it .st{width:28px;text-align:center;font-size:18px}
+.list .it .t{flex:1}
+.list .it small{color:#777;display:block}
+.endt td{padding:5px 6px;border-bottom:1px solid #e3dccb;font-size:15px}
+#start{position:fixed;inset:0;z-index:40;background:linear-gradient(#18243a,#2c3e5c);color:#fff;display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;padding:20px}
+#start h2{font-size:26px;margin:6px 0}
+#start p{max-width:460px;font-size:17px;line-height:1.45}
+#start .btn{font-size:19px;padding:12px 26px;margin:6px;background:#c0392b}
+#start .btn.sec{background:#e9e2cf}
+</style>
+</head>
+<body>
+<div id="bar">
+  <h1>🎄 Christkindlmarkt</h1>
+  <span id="prog"></span>
+  <button id="bList">Laufzettel</button>
+  <button id="bCalc">Rechner</button>
+</div>
+<div id="stage"><canvas id="cv"></canvas><div id="hint">Tippe auf einen Stand, um hinzugehen.</div></div>
+
+<div class="ov" id="dlgOv"><div class="panel" id="dlg"></div></div>
+<div class="ov" id="calcOv"><div class="calc">
+  <div class="cdisp"><div class="cexp" id="cexp"></div><div class="cres" id="cres"></div></div>
+  <div class="keys" id="keys"></div>
+  <div class="cbot"><button id="cTake" style="background:#2e7d32;color:#fff">Übernehmen</button><button id="cClose" style="background:#ddd">Schließen</button></div>
+</div></div>
+<div class="ov" id="zoomOv"></div>
+
+<div id="start">
+  <div style="font-size:54px">🎄</div>
+  <h2>Aushilfe auf dem Christkindlmarkt</h2>
+  <p>Die Leute an den Ständen brauchen Hilfe beim Rechnen. Geh über den Markt, sprich mit ihnen und berechne Umfang und Flächeninhalt.</p>
+  <p style="font-size:15px;opacity:.85">Zum Laufen auf den Boden oder einen Stand tippen. Am PC gehen auch die Pfeiltasten und die Leertaste.</p>
+  <button class="btn" id="bStart">Los geht's</button>
+  <button class="btn sec" id="bReset" style="display:none;color:#4a3b1a">Neu beginnen</button>
+</div>
+<script src="game.js"></script>
+</body>
+</html>
